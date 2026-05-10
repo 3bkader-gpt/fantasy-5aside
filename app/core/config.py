@@ -67,8 +67,18 @@ class Settings(BaseSettings):
 
         if self.use_sqlite:
             return SQLITE_URL
-        # Prefer SUPABASE_URL if present; otherwise fall back to DATABASE_URL
-        url = self.supabase_url or self.database_url
+        # Prefer SUPABASE_URL only when it is a Postgres connection string (pooler/direct).
+        # If someone sets SUPABASE_URL=https://xxx.supabase.co by mistake, do not override DATABASE_URL.
+        supa_pg = (
+            self.supabase_url
+            if self.supabase_url
+            and (
+                self.supabase_url.startswith("postgresql")
+                or self.supabase_url.startswith("postgres:")
+            )
+            else None
+        )
+        url = supa_pg or self.database_url
         if url and url.startswith("sqlite"):
             return url
         # لو الاتصال لـ Postgres/Supabase ومتضبطش USE_SQLITE، استخدم الـ URL كما هو
