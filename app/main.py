@@ -56,9 +56,23 @@ async def lifespan(app: FastAPI):
         db_path = os.path.dirname(engine.url.database)
         if db_path and not os.path.exists(db_path):
             os.makedirs(db_path)
-    
+
+    # Never run production against Postgres without a schema: if the DB was down
+    # (e.g. Supabase paused), create_all fails and must not be swallowed.
     try:
         Base.metadata.create_all(bind=engine)
+    except Exception as e:
+        logger.exception("Database create_all failed")
+        env_prod = os.environ.get("ENV") == "production" or settings.env == "production"
+        if env_prod and engine.url.drivername != "sqlite":
+            raise RuntimeError(
+                "Failed to initialize database schema in production. "
+                "Verify DATABASE_URL, that Postgres is running (e.g. Supabase project not paused), "
+                "then redeploy or restart the service."
+            ) from e
+        logger.warning("Continuing despite create_all failure (non-production or SQLite).")
+
+    try:
         with SessionLocal() as db:
             migrated = security.migrate_legacy_plaintext_admin_passwords(db)
             if migrated:
