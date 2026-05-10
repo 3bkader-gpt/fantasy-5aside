@@ -29,6 +29,9 @@ dist/
 !.env.example
 fantasy-5aside.env
 
+# --- User uploads (local dev) ---
+uploads/
+
 # --- Databases ---
 *.db
 *.sqlite
