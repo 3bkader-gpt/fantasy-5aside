@@ -1,8 +1,9 @@
+import asyncio
+import hmac
 import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-import asyncio
 
 import sentry_sdk
 from sentry_sdk.integrations.starlette import StarletteIntegration
@@ -347,6 +348,36 @@ templates = Jinja2Templates(directory="app/templates")
 @app.api_route("/health", methods=["GET", "HEAD"])
 async def health_check():
     return {"status": "ok"}
+
+
+@app.api_route("/health/db", methods=["GET", "HEAD"])
+async def health_database(request: Request):
+    """
+    Optional DB connectivity check for production debugging.
+    Disabled unless DB_HEALTH_SECRET is set; requires matching X-Db-Health-Secret header.
+    Remove the env var after you finish troubleshooting.
+    """
+    expected = os.environ.get("DB_HEALTH_SECRET", "").strip()
+    if not expected:
+        raise HTTPException(status_code=404, detail="Not found")
+    incoming = (request.headers.get("X-Db-Health-Secret") or "").strip()
+    if not hmac.compare_digest(incoming, expected):
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1")).fetchone()
+        return {"database": "ok"}
+    except Exception as e:
+        logger.exception("DB health check failed")
+        return JSONResponse(
+            status_code=503,
+            content={
+                "database": "error",
+                "error_type": type(e).__name__,
+                "message": str(e),
+            },
+        )
+
 
 @app.get("/robots.txt")
 async def robots_txt(request: Request):

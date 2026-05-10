@@ -2,6 +2,18 @@ from app.schemas import schemas
 from app.core import security
 
 class TestPublicAPI:
+    def test_health_db_hidden_without_secret(self, client):
+        r = client.get("/health/db")
+        assert r.status_code == 404
+
+    def test_health_db_ok_with_secret_header(self, client, monkeypatch):
+        monkeypatch.setenv("DB_HEALTH_SECRET", "test-db-health-secret-value")
+        bad = client.get("/health/db", headers={"X-Db-Health-Secret": "wrong"})
+        assert bad.status_code == 404
+        ok = client.get("/health/db", headers={"X-Db-Health-Secret": "test-db-health-secret-value"})
+        assert ok.status_code == 200
+        assert ok.json().get("database") == "ok"
+
     def test_read_root(self, client):
         response = client.get("/")
         assert response.status_code == 200
