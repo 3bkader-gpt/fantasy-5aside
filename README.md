@@ -1,104 +1,200 @@
+<div align="center">
+
 # ⚽🏆 5-a-side Fantasy Football SaaS
 
-![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg?logo=fastapi&logoColor=white)
-![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0+-red.svg?logo=sqlalchemy&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-green.svg)
+### Multi-Tenant Community Football League Management & Tournament Engine
 
-A modern, fast, and fully functional **Multi-tenant Fantasy Football SaaS** built specifically for local, 5-a-side community matches (groups of friends, villages, company tournaments, or local clubs).
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-4169E1.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0+-D71F00.svg)](https://www.sqlalchemy.org/)
+[![Supabase](https://img.shields.io/badge/Supabase-Storage-3ECF8E.svg?logo=supabase&logoColor=white)](https://supabase.com/)
+[![Render](https://img.shields.io/badge/Render-Deploy%20Ready-black.svg?logo=render&logoColor=white)](https://render.com/)
+[![Pytest](https://img.shields.io/badge/Tests-Pytest%20Passing-brightgreen.svg?logo=pytest&logoColor=white)](tests/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Say goodbye to manual spreadsheets. Create your league, log the stats, and let the engine handle the H2H Cups, Leaderboards, and Hall of Fame!
+**True Multi-Tenancy • Knockout Tournament Generator • Triple-Layer Anti-Cheat Voting • Background Workers**
+
+[Features](#-core-gameplay-features) • [Architecture](#-architecture--system-design) • [Anti-Cheat Engine](#-anti-cheat-voting-pipeline) • [Deployment](#-deploying-to-production-render) • [Local Development](#-running-locally-development)
+
+</div>
+
+---
+
+## 🎯 Overview
+
+**5-a-side Fantasy Football SaaS** is a comprehensive, production-grade multi-tenant platform built specifically for amateur, 5-a-side community matches, friend groups, local clubs, and company tournaments.
+
+It transforms informal matches into a structured competitive ecosystem by automating:
+- Instant player profile creation & dynamic stats aggregation.
+- Head-to-Head (H2H) knockout cup brackets that resolve automatically based on live match participant rosters.
+- MVP voting protected by hardware fingerprinting and rate-limited claim locks.
+- Isolated multi-tenant league environments served dynamically under custom URL slugs (`/l/your-league`).
+
+---
+
+## 🏗 Architecture & System Design
+
+```mermaid
+flowchart TD
+    User["👥 Community Players & League Admins"]
+    AppGateway["🌐 FastAPI Application Router"]
+    
+    subgraph Multi-Tenant Isolation
+        TenantResolver["🔑 Tenant Resolver & Context Middleware (/l/{slug})"]
+        TenantDB[("🐘 PostgreSQL / SQLite DB<br/>Tenant-scoped schemas & claim-locks")]
+    end
+    
+    subgraph Core Domain Engines
+        MatchEngine["⚽ Dynamic Player Scoring & Stats Engine"]
+        CupEngine["🏆 Knockout Cup Auto-Resolution"]
+        AntiCheat["🛡️ Triple-Layer MVP Voting Engine"]
+    end
+    
+    subgraph Async Infrastructure
+        Workers["⚙️ BackgroundTasks Worker Pool"]
+        SupabaseBucket["☁️ Supabase Cloud Media (Match Galleries)"]
+        NotificationQueue["📬 WebPush (VAPID) & Transactional Emails"]
+    end
+
+    User -->|HTTP / Form Submissions| AppGateway
+    AppGateway --> TenantResolver
+    TenantResolver --> MatchEngine
+    TenantResolver --> CupEngine
+    TenantResolver --> AntiCheat
+
+    MatchEngine --> TenantDB
+    CupEngine --> TenantDB
+    AntiCheat --> TenantDB
+
+    MatchEngine -->|Trigger Notifications| Workers
+    Workers --> NotificationQueue
+    Workers -->|Sync Match Photos| SupabaseBucket
+```
+
+---
+
+## 🛡️ Anti-Cheat Voting Pipeline
+
+To preserve fairness during community MVP voting, the application implements a deterministic triple-layer verification mechanism:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Voter as Voter (Mobile / Web)
+    participant Edge as Edge Middleware
+    participant Validator as Anti-Cheat Guard
+    participant DB as League Database
+
+    Voter->>Edge: POST /matches/{id}/vote-mvp (player_id)
+    Edge->>Validator: Inspect Request Metadata
+    Validator->>Validator: Compute SHA-256 (Client IP + User-Agent Fingerprint)
+    Validator->>Validator: Inspect LocalStorage Session Claim Token
+    Validator->>DB: Query Recent Vote Claims (Match ID + Fingerprint)
+    
+    alt Duplicate Vote Detected
+        DB-->>Validator: Existing Vote Found
+        Validator-->>Voter: 403 Forbidden ("Cheating detected! One vote per device.")
+    else Verified Unique
+        Validator->>DB: Atomically Increment Player MVP Tally
+        Validator->>DB: Store Hash & Issue Signed Claim Token
+        Validator-->>Voter: 200 OK ("Vote Registered Successfully")
+    end
+```
 
 ---
 
 ## 🌟 Core Gameplay Features
-- **Dynamic Players:** No need to pre-register players! Just type a name when entering match stats, and the player is automatically created, merged, and tracked.
-- **Advanced Scoring Engine:** Points are calculated automatically based on goals, assists, saves, MVP awards, clean sheets, and match outcomes (including integer-division formulas for Goalkeeper saves and penalty deductions).
-- **H2H Monthly Cup:** Auto-generates a knockout tournament for the top 10 players. Matchups resolve automatically when both players play in the same match, complete with a co-op final rule!
-- **Player Analytics:** Deep-dive profiles showing Win Rate, Goal Contribution per match, All-Time stats, and interactive Form Indicators (🔥 Hot / ❄️ Cold).
-- **Automated Seasons & Hall of Fame:** Seasons auto-reset every 4 matches (configurable). The winner is immortalized in the Hall of Fame, and current stats migrate to All-Time records.
-- **Anti‑Cheat Voting System:** Triple‑layer protection against MVP vote fraud (IP + Browser Fingerprint + LocalStorage) with sarcastic warnings for cheaters.
 
-## 🚀 Enterprise SaaS Capabilities (v3.0)
-- **True Multi-Tenancy:** Anyone can sign up, complete the Onboarding Wizard, and instantly get their own isolated League with a unique URL slug (`/l/my-league`).
-- **Superadmin Dashboard:** A secure, secret-header/Basic-Auth protected backdoor for platform owners to monitor all leagues, view platform metrics, and perform soft-deletes.
-- **Asynchronous Background Workers:** Transactional emails (Verification/Reset) and VAPID Web Push notifications are processed via non-blocking `BackgroundTasks` and Database claim-locking for maximum UX performance.
-- **Cloud Media Storage:** Native integration with **Supabase Storage** for Match Galleries, including automated bulk-cleanup tasks to prevent orphaned files and runaway costs.
-- **Data Integrity:** Soft-delete mechanisms for Leagues, robust transactional boundaries, and proper timezone-aware token expirations.
+- **Dynamic Players:** No pre-registration required. Simply input a name during match score entry, and the player is automatically created, matched, and indexed across all seasons.
+- **Advanced Scoring Engine:** Calculates points automatically using goals, assists, saves, MVP awards, clean sheets, and match outcomes (including integer-division formulas for Goalkeeper saves and penalty deductions).
+- **H2H Monthly Cup:** Automatically generates a knockout bracket for the top 10 ranked players. Matchups resolve automatically when both players participate in the same match, with full support for a co-op final rule.
+- **Player Analytics:** Deep-dive statistics showing Win Rates, Goal Contribution ratios, historical form trajectories (🔥 Hot / ❄️ Cold), and all-time records.
+- **Automated Seasons & Hall of Fame:** Seasons auto-reset on a configurable cadence (default: every 4 matches). Crowned champions are immortalized in the Hall of Fame while career stats persist into All-Time records.
 
 ---
 
-## 📖 Architecture & Documentation
+## 🚀 Enterprise SaaS Capabilities (v3.0)
 
-This project is meticulously documented. If you want to understand the inner workings, start here:
-- 📚 **[Domain Docs Index](docs/README.md)** — Table of contents for Auth, League Lifecycle, Match Logic, Cup Engine, Points Calculator, and more.
-- 🏗️ **[Project Architecture & Context](docs/project/context.md)** — System design and technical decisions.
-- 🗺️ **[SaaS Master Plan](docs/project/saas_plan.md)** — The roadmap and feature checklist.
+- **True Multi-Tenancy:** Automated Onboarding Wizard allowing any organizer to spin up an isolated League instance with custom branding and a dedicated URL slug (`/l/my-league`).
+- **Superadmin Dashboard:** Protected operational control center for platform owners to audit active leagues, review platform metrics, and execute soft deletes.
+- **Non-Blocking Background Workers:** Transactional emails (Account verification and password resets) and VAPID Web Push notifications are dispatched asynchronously with database claim-locking.
+- **Cloud Media Storage:** Native integration with **Supabase Storage** for Match Galleries, featuring automated cleanup routines for orphaned files.
+- **Robust Data Integrity:** Timezone-aware token expirations, soft-deletions, and strict SQLAlchemy transactional boundaries.
+
+---
+
+## 📖 Deep Architecture & Documentation
+
+Comprehensive architectural design records and domain rules are preserved in the documentation directory:
+- 📚 **[Domain Documentation Index](docs/README.md)** — Complete specifications for Auth, League Lifecycle, Scoring Formulas, and Tournament Algorithms.
+- 🏗️ **[System Architecture & Technical Context](docs/project/context.md)** — Deep architectural decisions, data models, and trade-offs.
+- 🗺️ **[SaaS Master Plan & Roadmap](docs/project/saas_plan.md)** — Detailed milestone track and architectural roadmap.
 
 ---
 
 ## 🛠️ Tech Stack
-- **Backend**: Python 3, [FastAPI](https://fastapi.tiangolo.com/)
-- **Database**:
-  - Local/Testing: SQLite
-  - Production: PostgreSQL (via SQLAlchemy ORM with advanced locking mechanisms)
-- **Frontend**: HTML5, CSS3, Vanilla JavaScript (Server-side rendered via Jinja2)
-- **Integrations**: Supabase (Media), Brevo (SMTP/Email), PyWebPush (Notifications)
+
+- **Backend Framework:** Python 3.10+, [FastAPI](https://fastapi.tiangolo.com/)
+- **Database & ORM:** 
+  - Production: PostgreSQL via [SQLAlchemy 2.0](https://www.sqlalchemy.org/) (Row locking & ACID transactions)
+  - Local/Testing: SQLite with zero-dependency fallback
+- **Frontend & Rendering:** Server-Side Rendered Jinja2 templates, HTML5, Modern CSS3, Vanilla JavaScript
+- **Cloud Integrations:** Supabase Storage (Match Media), Brevo (SMTP/Transactional Email), PyWebPush (VAPID)
 
 ---
 
 ## 💻 Running Locally (Development)
 
-1. **Clone the repository:**
-   ```bash
-   git clone <your-repo-url>
-   cd fantasy
-   ```
+```bash
+# 1. Clone the repository
+git clone https://github.com/3bkader-gpt/fantasy-5aside.git
+cd fantasy-5aside
 
-2. **Set up a Virtual Environment:**
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-   ```
+# 2. Configure Python virtual environment
+python -m venv .venv
 
-3. **Install Dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+# On Linux/macOS:
+source .venv/bin/activate
+# On Windows:
+.venv\Scripts\activate
 
-4. **Run the Application:**
-   ```bash
-   uvicorn app.main:app --reload
-   ```
-   *The app uses a local SQLite database by default (`./data/fantasy.db`).*
+# 3. Install dependencies
+pip install -r requirements.txt
 
-5. **Access the App:** Open your browser and navigate to `http://127.0.0.1:8000`
+# 4. Start local development server
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Open your browser at `http://127.0.0.1:8000` to access the platform.
 
 ---
 
-## ☁️ Deploying to Production (Render)
+## 🧪 Running Automated Tests
 
-This repository includes a `render.yaml` Blueprint for 1-click deployments to [Render.com](https://render.com/).
+The application features a test suite covering league lifecycles, voting integrity, and scoring formulas:
+
+```bash
+# Run all tests with pytest
+pytest -v
+```
+
+---
+
+## ☁️ Deploying to Production (Render Blueprint)
+
+This repository includes a native `render.yaml` Blueprint for 1-click deployments to [Render.com](https://render.com/).
 
 ### Quick Deploy:
-1. Create a new **PostgreSQL Database** on Render (Required: free disk storage is ephemeral).
-2. Copy the \"Internal Database URL\".
-3. Go to **Blueprints** -> **New Blueprint Instance**, connect your repo, and paste the `DATABASE_URL`.
-
-### Crucial Production Variables:
-- `ENV=production` (Enables secure cookies and production behaviors).
-- `SECRET_KEY` = A strong, random 256-bit string for JWT and Sessions.
-- `BASE_URL` = Your explicit HTTPS domain (e.g., `https://my-fantasy-saas.com`) to ensure absolute links in emails work perfectly.
-- `CORS_ORIGINS` = Comma-separated list of allowed origins.
-
-**Important Note on Proxy Headers:** Render terminates SSL at the load balancer. The `render.yaml` is pre-configured to run Uvicorn with `--proxy-headers --forwarded-allow-ips=\"*\"`. Do not remove this, or secure auth cookies will fail!
-
-### Cloud Storage (Optional but Recommended):
-To persist uploaded match photos across deploys, create a **Supabase** Storage bucket named `match-media` (set to Public) and add:
-- `SUPABASE_PROJECT_URL` = `https://<your-project-ref>.supabase.co`
-- `SUPABASE_SERVICE_ROLE_KEY` = Your project’s service_role key.
-
-*(Failed cloud uploads in production will safely fail-fast `HTTP 503` rather than falling back to ephemeral local storage).*
+1. Create a **PostgreSQL Database** on Render.
+2. Under **Blueprints**, connect this repository and attach the `DATABASE_URL`.
+3. Provide the production environment variables:
+   - `ENV=production`
+   - `SECRET_KEY` = Strong 256-bit cryptographic string for session security.
+   - `BASE_URL` = Production domain (e.g., `https://fantasy.example.com`).
 
 ---
-*Built with passion, caffeine, and lots of Python.* 🐍⚡
+
+## 📄 License
+
+This project is licensed under the [MIT License](LICENSE).
